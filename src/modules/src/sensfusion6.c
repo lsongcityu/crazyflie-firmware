@@ -34,6 +34,14 @@
 
 static uint8_t gravity_correction = 1;
 
+// Accelerometer gate of the gravity correction: a sample corrects the attitude
+// only if |acc| >= accMin (g). The default 0.3 g drops free fall, where the
+// accelerometer measures no gravity, and keeps normal flight (|acc| ~ 1 g).
+// For water hopping set it to about 1.5 g to keep only the in-water samples.
+static float accMin = 0.3f;
+// Number of attitude updates that used the accelerometer (for the log)
+static uint32_t nAccUsed = 0;
+
 #ifdef CONFIG_IMU_MADGWICK_QUATERNION
   #define BETA_DEF     0.01f    // 2 * proportional gain
 #else // MAHONY_QUATERNION_IMU
@@ -333,6 +341,15 @@ void sensfusion6UpdateQ(float gx, float gy, float gz, float ax, float ay, float 
   }
 }
 
+// True if this accelerometer sample may correct the attitude: |acc| >= accMin
+// (accMin <= 0 turns the threshold off), and never a zero vector (the
+// normalisation below would give NaN)
+static bool accUsable(float ax, float ay, float az)
+{
+  float a2 = ax * ax + ay * ay + az * az;
+  return (a2 > 1e-6f) && (accMin <= 0.0f || a2 >= accMin * accMin);
+}
+
 #ifdef CONFIG_IMU_MADGWICK_QUATERNION
 // Implementation of Madgwick's IMU and AHRS algorithms.
 // See: http://www.x-io.co.uk/open-source-ahrs-with-x-imu
@@ -353,11 +370,12 @@ static void sensfusion6UpdateQImpl(float gx, float gy, float gz, float ax, float
   qDot3 = 0.5f * (qw * gy - qx * gz + qz * gx);
   qDot4 = 0.5f * (qw * gz + qx * gy - qy * gx);
 
-  // Compute feedback only if accelerometer measurement valid (avoids NaN in accelerometer normalisation)
+  // Compute feedback only if the accelerometer sample passes the |acc| >= accMin gate
   if (gravity_correction)
   {
-  if(!((ax == 0.0f) && (ay == 0.0f) && (az == 0.0f)))
+  if (accUsable(ax, ay, az))
   {
+    nAccUsed++;
     // Normalise accelerometer measurement
     recipNorm = invSqrt(ax * ax + ay * ay + az * az);
     ax *= recipNorm;
@@ -428,11 +446,12 @@ static void sensfusion6UpdateQImpl(float gx, float gy, float gz, float ax, float
   gy = gy * M_PI_F / 180;
   gz = gz * M_PI_F / 180;
 
-  // Compute feedback only if accelerometer measurement valid (avoids NaN in accelerometer normalisation)
+  // Compute feedback only if the accelerometer sample passes the |acc| >= accMin gate
   if (gravity_correction)
   {
-  if(!((ax == 0.0f) && (ay == 0.0f) && (az == 0.0f)))
+  if (accUsable(ax, ay, az))
   {
+    nAccUsed++;
     // Normalise accelerometer measurement
     recipNorm = invSqrt(ax * ax + ay * ay + az * az);
     ax *= recipNorm;
@@ -597,6 +616,24 @@ LOG_GROUP_START(sensfusion6)
  * @brief Nonzero if gravity scale been calibrated
  */
   LOG_ADD(LOG_UINT8, isCalibrated, &isCalibrated)
+/**
+ * @brief Number of attitude updates that used the accelerometer (gc on and |acc| >= accMin)
+ */
+  LOG_ADD(LOG_UINT32, nAccUsed, &nAccUsed)
+#ifndef CONFIG_IMU_MADGWICK_QUATERNION
+/**
+ * @brief Mahony integral feedback about body x (rad/s), the learned gyro bias correction
+ */
+  LOG_ADD(LOG_FLOAT, intFBx, &integralFBx)
+/**
+ * @brief Mahony integral feedback about body y (rad/s)
+ */
+  LOG_ADD(LOG_FLOAT, intFBy, &integralFBy)
+/**
+ * @brief Mahony integral feedback about body z (rad/s)
+ */
+  LOG_ADD(LOG_FLOAT, intFBz, &integralFBz)
+#endif
 LOG_GROUP_STOP(sensfusion6)
 
 /**
@@ -612,17 +649,21 @@ PARAM_GROUP_START(sensfusion6)
 PARAM_ADD(PARAM_FLOAT, beta, &beta)
 #else // MAHONY_QUATERNION_IMU
 /**
- * @brief Integral gain (default: 0.002)
+ * @brief 2*Kp, proportional gain of the Mahony filter (default: 0.8)
  */
 PARAM_ADD_CORE(PARAM_FLOAT | PARAM_PERSISTENT, kp, &twoKp)
 
 /**
- * @brief Propotional gain (default: 0.8)
+ * @brief 2*Ki, integral gain of the Mahony filter (default: 0.002)
  */
 PARAM_ADD_CORE(PARAM_FLOAT | PARAM_PERSISTENT, ki, &twoKi)
 #endif
 PARAM_ADD(PARAM_FLOAT, baseZacc, &baseZacc)
 PARAM_ADD(PARAM_UINT8, gc, &gravity_correction)
+/**
+ * @brief Gravity correction uses only accelerometer samples with |acc| >= accMin (g, default 0.3; <= 0: no threshold)
+ */
+PARAM_ADD(PARAM_FLOAT, accMin, &accMin)
 PARAM_GROUP_STOP(sensfusion6)
 
 /**
