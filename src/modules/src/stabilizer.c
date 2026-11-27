@@ -42,6 +42,7 @@
 
 #include "stabilizer.h"
 #include "hopcopter_controller.h"
+#include "jumping_state.h"
 
 #include "sensors.h"
 #include "commander.h"
@@ -344,6 +345,7 @@ static void stabilizerTask(void* param)
       updateStateEstimatorAndControllerTypes();
 
       stateEstimator(&state, stabilizerStep);
+      jumpingStateStep(&sensorData, &state, xTaskGetTickCount());  // jumping state tracker (jumping_state.c)
 
       // const bool areMotorsAllowedToRun = supervisorAreMotorsAllowedToRun();
 

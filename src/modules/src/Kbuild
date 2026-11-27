@@ -40,6 +40,7 @@ obj-y += serial_4way.o
 obj-y += sound_cf2.o
 obj-y += stabilizer.o
 obj-y += hopcopter_controller.o
+obj-y += jumping_state.o
 obj-y += static_mem.o
 obj-y += supervisor.o
 obj-y += supervisor_state_machine.o
