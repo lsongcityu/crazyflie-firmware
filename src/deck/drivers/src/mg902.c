@@ -58,6 +58,7 @@
 #include "uart1.h"
 #include "i2cdev.h"
 #include "estimator.h"
+#include "eventtrigger.h"
 
 /* Tried in order: MicoAir default, ArduPilot-saved, u-blox M9 factory
  * default, older u-blox default, ArduPilot moving baseline, other */
@@ -264,6 +265,10 @@ static int32_t getI4(const uint8_t *p)
 
 /* ---- UBX handling ---- */
 
+/* [hopping] Local addition: an event at each new GPS solution, so that the micro SD deck logs
+ * the GPS once per solution ("on:mg902Pvt" in its config.txt), not at its fixed frequency */
+EVENTTRIGGER(mg902Pvt)
+
 static void decodeNavPvt(const uint8_t *p)
 {
   iTOW    = getU4(&p[0]);
@@ -284,6 +289,9 @@ static void decodeNavPvt(const uint8_t *p)
   pDOP    = getU2(&p[76]) * 0.01f;
 
   pvtCount++;
+
+  /* [hopping] all the logged GPS variables above are new: micro SD deck "on:mg902Pvt" */
+  eventTrigger(&eventTrigger_mg902Pvt);
 
   /* The estimator gets the whole solution in one piece through its queue;
    * the variables above are updated one by one and are for logging only */
