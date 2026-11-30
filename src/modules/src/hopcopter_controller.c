@@ -184,9 +184,76 @@ static float reversibleThrust(const hopcopterController_t *context, float setpoi
 }
 #endif
 
+// [hopping] Body-rate controller: thrust and body rates in, like the rate mode of a racing drone.
+// The legacy setpoint packet is reused. With this controller its roll, pitch and yaw fields are the
+// desired body rates about the body x, y and z axes in deg/s, with the axes and signs of
+// gyro.x, gyro.y and gyro.z. The thrust field keeps its meaning, but has no special values here:
+// below 10 the motors are off, anything else is thrust.
+//
+// Each axis: counts = kp * (desired - gyro) + integral of ki * (desired - gyro) - kd * gyro change.
+// With ki = kd = 0 this is the rate term of the attitude controller below (kd_xy, kd_z), without
+// its limit on the rate error.
+static void rateControllerStep(hopcopterController_t *context, control_t *control,
+  const setpoint_t *setpoint, const sensorData_t *sensorData)
+{
+  const float dt = 1.0f / RATE_MAIN_LOOP;
+  // The sender (cflib) negates pitch and the legacy decoder negates yaw; undo both.
+  const float desired[3] = {setpoint->attitude.roll, -setpoint->attitude.pitch, -setpoint->attitudeRate.yaw};
+  const float gyro[3] = {sensorData->gyro.x, sensorData->gyro.y, sensorData->gyro.z};
+  const float kp[3] = {context->rate_kp_xy, context->rate_kp_xy, context->rate_kp_z};
+  const float ki[3] = {context->rate_ki_xy, context->rate_ki_xy, context->rate_ki_z};
+  const float kd[3] = {context->rate_kd_xy, context->rate_kd_xy, context->rate_kd_z};
+  float counts[3];
+
+  if (setpoint->thrust < 10.0f)
+  {
+    // Motors off: start the next flight with empty integral and derivative states.
+    for (int i = 0; i < 3; i++)
+    {
+      context->rate_desired[i] = 0.0f;
+      context->rate_integral[i] = 0.0f;
+      context->rate_gyro_change[i] = 0.0f;
+      context->rate_gyro_last[i] = gyro[i];
+    }
+    control->thrust = 0.0f;
+    control->roll = 0.0f;
+    control->pitch = 0.0f;
+    control->yaw = 0.0f;
+    return;
+  }
+
+  // First-order low-pass of the gyro change: new = old + alpha * (raw - old).
+  const float rc = 1.0f / (6.2831853f * context->rate_d_cutoff);
+  const float alpha = dt / (rc + dt);
+  for (int i = 0; i < 3; i++)
+  {
+    context->rate_desired[i] = lim_num(desired[i], context->rate_max);
+    const float error = context->rate_desired[i] - gyro[i];
+    context->rate_integral[i] = lim_num(context->rate_integral[i] + ki[i] * error * dt, context->rate_i_limit);
+    context->rate_gyro_change[i] += alpha * ((gyro[i] - context->rate_gyro_last[i]) / dt - context->rate_gyro_change[i]);
+    context->rate_gyro_last[i] = gyro[i];
+    counts[i] = kp[i] * error + context->rate_integral[i] - kd[i] * context->rate_gyro_change[i];
+  }
+
+#ifdef CONFIG_MOTORS_REVERSIBLE
+  control->thrust = powerDistributionReversibleThrust(setpoint->thrust);
+#else
+  control->thrust = setpoint->thrust;
+#endif
+  // Same signs as the gyro terms of the attitude controller below.
+  control->roll = (int16_t)limint16(counts[0]);
+  control->pitch = -(int16_t)limint16(counts[1]);
+  control->yaw = -(int16_t)limint16(counts[2]);
+}
+
 void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
   const setpoint_t *setpoint, const sensorData_t *sensorData, const state_t *state) {
   float tau_omega_x = 0.0f, tau_omega_y = 0.0f, norm_tau_omega = 0.0f;
+  if (context->rate_control)
+  {
+    rateControllerStep(context, control, setpoint, sensorData);
+    return;
+  }
         // disable P controller when thrust is equal to context->attitude_control_limit
         if (fabsf(setpoint->thrust - context->attitude_control_limit) < 10.0f)
         {

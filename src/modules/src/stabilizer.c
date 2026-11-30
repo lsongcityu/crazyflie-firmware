@@ -430,6 +430,21 @@ PARAM_ADD(PARAM_FLOAT, qzo, &hopcopter.tau_z_offset)
 
 PARAM_ADD(PARAM_FLOAT, ntol, &hopcopter.norm_tau_omega_limit)
 
+/**
+ * @brief [hopping] 0: attitude controller (default). 1: body-rate controller; the roll, pitch and
+ * yaw fields of the setpoint are then the desired body rates about x, y and z in deg/s.
+ */
+PARAM_ADD(PARAM_UINT8, ratectl, &hopcopter.rate_control)
+PARAM_ADD(PARAM_FLOAT, rkpxy, &hopcopter.rate_kp_xy)
+PARAM_ADD(PARAM_FLOAT, rkpz, &hopcopter.rate_kp_z)
+PARAM_ADD(PARAM_FLOAT, rkixy, &hopcopter.rate_ki_xy)
+PARAM_ADD(PARAM_FLOAT, rkiz, &hopcopter.rate_ki_z)
+PARAM_ADD(PARAM_FLOAT, rkdxy, &hopcopter.rate_kd_xy)
+PARAM_ADD(PARAM_FLOAT, rkdz, &hopcopter.rate_kd_z)
+PARAM_ADD(PARAM_FLOAT, rilim, &hopcopter.rate_i_limit)
+PARAM_ADD(PARAM_FLOAT, rdlpf, &hopcopter.rate_d_cutoff)
+PARAM_ADD(PARAM_FLOAT, rmax, &hopcopter.rate_max)
+
 #ifdef FLIP_FCN
 PARAM_ADD(PARAM_INT16, fr, &hopcopter.flip_roll)
 PARAM_ADD(PARAM_FLOAT, sa, &hopcopter.switch_angle)

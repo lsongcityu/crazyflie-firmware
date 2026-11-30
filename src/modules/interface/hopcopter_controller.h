@@ -61,6 +61,22 @@ typedef struct {
   int16_t flip_roll;
   float flip_thrust;
   float switch_angle;
+  // [hopping] Body-rate controller, used instead of the attitude controller when rate_control != 0.
+  // Gains act on deg/s and give mixer counts, like kd_xy and kd_z.
+  uint8_t rate_control;
+  float rate_kp_xy;       // counts per deg/s of rate error
+  float rate_kp_z;
+  float rate_ki_xy;       // counts per deg of integrated rate error
+  float rate_ki_z;
+  float rate_kd_xy;       // counts per deg/s^2 of filtered gyro change
+  float rate_kd_z;
+  float rate_i_limit;     // counts, largest size of each integral term
+  float rate_d_cutoff;    // Hz, low-pass of the gyro change used by the D terms
+  float rate_max;         // deg/s, largest commanded rate
+  float rate_desired[3];  // deg/s, commanded body rate x, y, z after the limit (for logging)
+  float rate_integral[3]; // counts
+  float rate_gyro_change[3]; // deg/s^2, filtered
+  float rate_gyro_last[3];   // deg/s
 } hopcopterController_t;
 #define HOPCOPTER_CONTROLLER_INITIALIZER { \
   .idle_thrust = 1500.0f, \
@@ -94,6 +110,16 @@ typedef struct {
   .flip_roll = 10000, \
   .flip_thrust = 1380, \
   .switch_angle = 130, \
+  .rate_control = 0, \
+  .rate_kp_xy = 80.0f, \
+  .rate_kp_z = 60.0f, \
+  .rate_ki_xy = 0.0f, \
+  .rate_ki_z = 0.0f, \
+  .rate_kd_xy = 0.0f, \
+  .rate_kd_z = 0.0f, \
+  .rate_i_limit = 5000.0f, \
+  .rate_d_cutoff = 40.0f, \
+  .rate_max = 1800.0f, \
 }
 void hopcopterControllerInit(hopcopterController_t *context);
 void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
