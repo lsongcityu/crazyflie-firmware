@@ -448,7 +448,7 @@ PARAM_ADD(PARAM_FLOAT, rmax, &hopcopter.rate_max)
 #ifdef FLIP_FCN
 PARAM_ADD(PARAM_INT16, fr, &hopcopter.flip_roll)
 PARAM_ADD(PARAM_FLOAT, sa, &hopcopter.switch_angle)
-
+PARAM_ADD(PARAM_FLOAT, fer, &hopcopter.flip_end_rate)
 
 #endif
 
@@ -612,6 +612,12 @@ STATS_CNT_RATE_LOG_ADD(rtStab, &stabilizerRate)
  *    Note: Used for debugging but could also be used as a system test
  */
 LOG_ADD(LOG_UINT32, intToOut, &inToOutLatency)
+#ifdef FLIP_FCN
+/**
+ * @brief State of the flip. 0: accelerate, 1: brake, 2: finished
+ */
+LOG_ADD(LOG_UINT8, flip, &hopcopter.flip_state)
+#endif
 LOG_GROUP_STOP(stabilizer)
 
 /**

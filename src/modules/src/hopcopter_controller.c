@@ -29,6 +29,7 @@
 #include <math.h>
 #include "autoconf.h"
 #include "hopcopter_controller.h"
+#include "usec_time.h"
 static float limint16(float in)
 {
   if (in > 32000.0f)
@@ -313,6 +314,13 @@ void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
           context->omega_z = lim_num(context->omega_z, 300);
         }
 
+        // a new flip starts from the acceleration
+        if (fabsf(context->flip_thrust - setpoint->thrust) >= 2.0f)
+        {
+          context->flip_state = 0;
+          context->flip_start_time = usecTimestamp();
+        }
+
         if (fabsf(setpoint->thrust - context->idle_thrust) < 10.0f)
         {
           control->thrust = 500.0f;
@@ -372,14 +380,29 @@ void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
           control->yaw = -(int16_t)limint16(context->tau_z * context->kp_z + (context->omega_z - sensorData->gyro.z) * context->kd_z);
           if (fabsf(context->flip_thrust - setpoint->thrust) < 2.0f)
           {
-            if (state->attitude.roll > -30 && state->attitude.roll < context->switch_angle)
-              control->roll = context->flip_roll;
-            else
-              control->roll = -context->flip_roll;
+            // accelerate, then brake until the roll rate is below flip_end_rate.
+            // After that the attitude controller above is used, also when flip_thrust is still sent.
+            // The brake has the same torque as the acceleration, so the rotation stops at about
+            // roll rate * time since the flip start: brake when this is upright, at the latest at switch_angle.
+            float turned = (state->attitude.roll > -30) ? state->attitude.roll : state->attitude.roll + 360.0f;
+            float flip_time = (float)(usecTimestamp() - context->flip_start_time) * 1e-6f;
+            if (context->flip_state == 0 && (sensorData->gyro.x * flip_time >= 360.0f || turned >= context->switch_angle))
+              context->flip_state = 1;
+            if (context->flip_state == 1 && sensorData->gyro.x < context->flip_end_rate)
+              context->flip_state = 2;
 
-            control->thrust = 1000.0f;
-            control->pitch = 0;
-            control->yaw = 0;
+            if (context->flip_state < 2)
+            {
+              if (context->flip_state == 0)
+                control->roll = context->flip_roll;
+              else
+                control->roll = -context->flip_roll;
+
+              // only the damping of the pitch and yaw rate, the roll is open loop
+              control->thrust = 1000.0f;
+              control->pitch = -(int16_t)limint16(lim_num(-sensorData->gyro.y, context->norm_tau_omega_limit) * context->kd_xy);
+              control->yaw = -(int16_t)limint16(-sensorData->gyro.z * context->kd_z);
+            }
           }
         }
         else

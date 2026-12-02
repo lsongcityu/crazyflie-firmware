@@ -60,7 +60,10 @@ typedef struct {
   float external_loop_freq;
   int16_t flip_roll;
   float flip_thrust;
-  float switch_angle;
+  float switch_angle;     // deg, latest roll angle where the brake starts
+  uint8_t flip_state;     // 0: accelerate, 1: brake, 2: finished, the attitude controller is used
+  float flip_end_rate;    // deg/s, the brake ends when the roll rate is below this value
+  uint64_t flip_start_time; // us
   // [hopping] Body-rate controller, used instead of the attitude controller when rate_control != 0.
   // Gains act on deg/s and give mixer counts, like kd_xy and kd_z.
   uint8_t rate_control;
@@ -109,7 +112,10 @@ typedef struct {
   .external_loop_freq = 100.0f, \
   .flip_roll = 10000, \
   .flip_thrust = 1380, \
-  .switch_angle = 130, \
+  .switch_angle = 270, \
+  .flip_state = 0, \
+  .flip_end_rate = 0.0f, \
+  .flip_start_time = 0, \
   .rate_control = 0, \
   .rate_kp_xy = 80.0f, \
   .rate_kp_z = 60.0f, \
