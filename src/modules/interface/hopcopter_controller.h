@@ -64,6 +64,12 @@ typedef struct {
   uint8_t flip_state;     // 0: accelerate, 1: brake, 2: finished, the attitude controller is used
   float flip_end_rate;    // deg/s, the brake ends when the roll rate is below this value
   uint64_t flip_start_time; // us
+  // [hopping] Yaw turn, for identifying the yaw inertia: started by the thrust setpoint yaw_turn_thrust,
+  // yaw command yaw_turn for yaw_turn_time, then -yaw_turn for the same time. Uses flip_state and
+  // flip_start_time like the flip.
+  int16_t yaw_turn;       // mixer counts
+  float yaw_turn_thrust;
+  float yaw_turn_time;    // s, time of the acceleration, and of the brake after it
   // [hopping] Body-rate controller, used instead of the attitude controller when rate_control != 0.
   // Gains act on deg/s and give mixer counts, like kd_xy and kd_z.
   uint8_t rate_control;
@@ -116,6 +122,9 @@ typedef struct {
   .flip_state = 0, \
   .flip_end_rate = 0.0f, \
   .flip_start_time = 0, \
+  .yaw_turn = 5000, \
+  .yaw_turn_thrust = 1390, \
+  .yaw_turn_time = 0.15f, \
   .rate_control = 0, \
   .rate_kp_xy = 80.0f, \
   .rate_kp_z = 60.0f, \

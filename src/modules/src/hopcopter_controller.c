@@ -314,8 +314,10 @@ void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
           context->omega_z = lim_num(context->omega_z, 300);
         }
 
-        // a new flip starts from the acceleration
-        if (fabsf(context->flip_thrust - setpoint->thrust) >= 2.0f)
+        // a new flip or yaw turn starts from the acceleration
+        const bool flip_cmd = fabsf(context->flip_thrust - setpoint->thrust) < 2.0f;
+        const bool yaw_turn_cmd = fabsf(context->yaw_turn_thrust - setpoint->thrust) < 2.0f;
+        if (!flip_cmd && !yaw_turn_cmd)
         {
           context->flip_state = 0;
           context->flip_start_time = usecTimestamp();
@@ -378,7 +380,7 @@ void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
           control->roll = (int16_t)limint16(context->tau_x * context->kp_xy_temp + tau_omega_x * context->kd_xy);
           control->pitch = -(int16_t)limint16(context->tau_y * context->kp_xy_temp + tau_omega_y * context->kd_xy);
           control->yaw = -(int16_t)limint16(context->tau_z * context->kp_z + (context->omega_z - sensorData->gyro.z) * context->kd_z);
-          if (fabsf(context->flip_thrust - setpoint->thrust) < 2.0f)
+          if (flip_cmd)
           {
             // accelerate, then brake until the roll rate is below flip_end_rate.
             // After that the attitude controller above is used, also when flip_thrust is still sent.
@@ -402,6 +404,27 @@ void hopcopterControllerStep(hopcopterController_t *context, control_t *control,
               control->thrust = 1000.0f;
               control->pitch = -(int16_t)limint16(lim_num(-sensorData->gyro.y, context->norm_tau_omega_limit) * context->kd_xy);
               control->yaw = -(int16_t)limint16(-sensorData->gyro.z * context->kd_z);
+            }
+          }
+          else if (yaw_turn_cmd)
+          {
+            // yaw turn: yaw_turn for yaw_turn_time, then -yaw_turn for the same time, then the attitude
+            // controller above. Roll and pitch stay under the attitude controller. Braking as long as the
+            // acceleration also gives back the angular momentum that the rotors took up when they sped up,
+            // so the robot stops; braking until the yaw rate is zero would leave it turning.
+            const float turn_time = (float)(usecTimestamp() - context->flip_start_time) * 1e-6f;
+            const float accel_time = fminf(context->yaw_turn_time, 0.4f);   // s, limited for safety
+            if (context->flip_state == 0 && turn_time >= accel_time)
+              context->flip_state = 1;
+            if (context->flip_state == 1 && turn_time >= 2.0f * accel_time)
+              context->flip_state = 2;
+
+            if (context->flip_state < 2)
+            {
+              // the mixer raises the thrust until no motor is below min_thrust: one diagonal pair runs
+              // at about 2 * yaw_turn + min_thrust, the other at about min_thrust
+              control->thrust = 1000.0f;
+              control->yaw = (context->flip_state == 0) ? context->yaw_turn : -context->yaw_turn;
             }
           }
         }
